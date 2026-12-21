@@ -1,0 +1,41 @@
+name: Crawl and publish scoreboard
+
+on:
+  schedule:
+    - cron: "17 7 * * 1"   # Mondays 07:17 UTC
+  workflow_dispatch:
+    inputs:
+      max_apps:
+        description: "Max CTV apps to crawl"
+        default: "2000"
+
+permissions:
+  contents: write
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Restore OpenSincera cache
+        uses: actions/cache@v4
+        with:
+          path: crawler/.sincera_cache.json
+          key: sincera-${{ github.run_id }}
+          restore-keys: sincera-
+      - name: Crawl
+        env:
+          OPENSINCERA_API_KEY: ${{ secrets.OPENSINCERA_API_KEY }}
+        run: python crawler/crawl.py --seeds crawler/seeds.csv --discover --max-apps "${{ github.event.inputs.max_apps || '2000' }}"
+      - name: Commit results
+        run: |
+          git config user.name "scoreboard-bot"
+          git config user.email "scoreboard-bot@users.noreply.github.com"
+          git add docs/data.json
+          git diff --cached --quiet || git commit -m "Crawl $(date -u +%F)"
+          git push
